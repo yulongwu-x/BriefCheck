@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/yulongwu-x/BriefCheck/actions/workflows/ci.yml/badge.svg)](https://github.com/yulongwu-x/BriefCheck/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![yulongwu-x/BriefCheck MCP server](https://glama.ai/mcp/servers/yulongwu-x/BriefCheck/badges/score.svg)](https://glama.ai/mcp/servers/yulongwu-x/BriefCheck)
 
 English | [简体中文](README.zh-CN.md) · [**Live Playground**](https://yulongwu-x.github.io/BriefCheck/) · [v0.6.0 release](https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.6.0) · [Claude Hook](#auto-fix-claude-code-citations-stop-hook) · [MCP server](#run-as-an-mcp-server-claude-code--codex--cursor) · [GitHub Action](#use-the-github-action)
 

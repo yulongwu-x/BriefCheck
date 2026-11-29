@@ -3,13 +3,41 @@
 [![CI](https://github.com/yulongwu-x/BriefCheck/actions/workflows/ci.yml/badge.svg)](https://github.com/yulongwu-x/BriefCheck/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-English | [简体中文](README.zh-CN.md) · [**Live Playground**](https://yulongwu-x.github.io/BriefCheck/) · [v0.5.0 release](https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.5.0) · [MCP server](#run-as-an-mcp-server-claude-code--codex--cursor) · [GitHub Action](#use-the-github-action)
+English | [简体中文](README.zh-CN.md) · [**Live Playground**](https://yulongwu-x.github.io/BriefCheck/) · [v0.6.0 release](https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.6.0) · [Claude Hook](#auto-fix-claude-code-citations-stop-hook) · [MCP server](#run-as-an-mcp-server-claude-code--codex--cursor) · [GitHub Action](#use-the-github-action)
 
-BriefCheck catches hallucinated diff citations in AI PR reviews and verifies pull requests against GitHub issue acceptance criteria. Pipe **any** AI review (Claude Code, Codex, Cursor, Copilot, or custom prompts) through `briefcheck check`, attach BriefCheck natively via its **zero-dependency MCP server (`briefcheck mcp`)**, or pair the **Agent Skill**, **Python CLI**, and **GitHub Action** for end-to-end acceptance audits.
+BriefCheck catches hallucinated diff citations in AI PR reviews and verifies pull requests against GitHub issue acceptance criteria. Force **Claude Code** to self-correct bad line numbers via a **Stop hook (`briefcheck hook claude-stop`)**, audit **CodeRabbit / Copilot / Claude PR comments** in CI with a **zero-API-key GitHub Action (`mode: audit-comments`)**, pipe any AI review through `briefcheck check`, attach BriefCheck via its **zero-dependency MCP server (`briefcheck mcp`)**, or run end-to-end acceptance audits.
 
 ![BriefCheck deterministic citation verification demo](docs/briefcheck-demo.png)
 
-> **Try it in your browser (no install):** [yulongwu-x.github.io/BriefCheck](https://yulongwu-x.github.io/BriefCheck/) — paste any git diff + AI review to verify citations live.
+> **Try it in your browser (no install):** [yulongwu-x.github.io/BriefCheck](https://yulongwu-x.github.io/BriefCheck/) — paste any git diff + AI review, or load **any public GitHub PR (`owner/repo#123`)** to audit live review comments directly in your browser.
+
+## Auto-fix Claude Code citations (`Stop` hook)
+
+Stop Claude Code from citing deleted lines as new or inventing out-of-hunk line numbers — automatically. Add BriefCheck as a Claude Code `Stop` hook:
+
+```sh
+# Print ready-to-paste .claude/settings.json config
+briefcheck hook print-config
+```
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "briefcheck hook claude-stop"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Whenever Claude's final message cites files modified in your active git diff, BriefCheck deterministically checks every `path:line` and `path#Lline` citation. Normal turns with no diff citations pass through silently (`exit 0`), citations to unchanged files outside the diff are ignored by default (use `--strict-external-files` to enforce), and `stop_hook_active` prevents infinite loops. If Claude cites a deleted line as new or an out-of-hunk line, BriefCheck exits with **code `2`** and prints exact visible `base`/`new` ranges to `stderr` so Claude automatically repairs its citations before finishing.
 
 ## Pipe any AI review through `briefcheck check`
 
@@ -62,7 +90,7 @@ With Python 3.10+ you can run the bundled demo without a PR or API key:
 uvx --from git+https://github.com/yulongwu-x/BriefCheck briefcheck demo
 
 # Or install the prebuilt zero-dependency wheel
-python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.5.0/briefcheck-0.5.0-py3-none-any.whl
+python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.6.0/briefcheck-0.6.0-py3-none-any.whl
 python -m briefcheck demo
 ```
 
@@ -218,7 +246,43 @@ You can also pass `--pr owner/repo#123` or the same local Git range options as `
 
 ## Use the GitHub Action
 
-Add the following workflow at `.github/workflows/briefcheck.yml`. Configure the `OPENAI_API_KEY` repository secret and the `BRIEFCHECK_MODEL` variable. This workflow uses the [v0.5.0 Action](https://github.com/yulongwu-x/BriefCheck/blob/v0.5.0/action.yml).
+BriefCheck's [v0.6.0 Action](https://github.com/yulongwu-x/BriefCheck/blob/v0.6.0/action.yml) supports two modes:
+
+### Option A — Zero-API-key PR comment citation audit (`mode: audit-comments`)
+
+Already running CodeRabbit, GitHub Copilot Code Review, Claude Code Action, Cursor Bugbot, or Greptile? Audit their PR comments against the real diff with **no LLM API key** — only `${{ github.token }}`:
+
+~~~yaml
+name: BriefCheck citation audit
+"on":
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: yulongwu-x/BriefCheck@v0.6.0
+        with:
+          mode: audit-comments
+          # Optional comma-separated filter (omit to audit all non-BriefCheck comments):
+          # author: coderabbitai[bot],copilot-pull-request-reviewer[bot]
+          fail-on-invalid: false
+~~~
+
+BriefCheck automatically ignores its own audit/review comments to prevent self-triggers, writes a deterministic citation table to the Job Summary, and updates one PR comment (`<!-- briefcheck-audit -->`). Set `fail-on-invalid: true` to fail the check when hallucinated line citations are detected.
+
+### Option B — Full LLM acceptance-criteria review (`mode: review`, default)
+
+Add the following workflow at `.github/workflows/briefcheck.yml`. Configure the `OPENAI_API_KEY` repository secret and the `BRIEFCHECK_MODEL` variable.
 
 ~~~yaml
 name: BriefCheck review
@@ -239,7 +303,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: yulongwu-x/BriefCheck@v0.5.0
+      - uses: yulongwu-x/BriefCheck@v0.6.0
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ vars.BRIEFCHECK_MODEL }}

@@ -2,6 +2,17 @@
 
 All notable changes to BriefCheck will be documented in this file.
 
+## [0.6.0] - 2026-11-28
+
+### Added
+- **Claude Code Stop Hook (`briefcheck hook claude-stop` & `briefcheck hook print-config`)**: automatically verifies `path:line` / `path#Lline` citations in Claude Code's final response against the active git diff, respecting `stop_hook_active` loop guards, ignoring unchanged external files by default, and exiting with code `2` + actionable `stderr` diagnostics so Claude self-corrects hallucinated citations before finishing.
+- **Zero-API-Key GitHub Action Mode (`mode: audit-comments`)**: deterministically audit existing PR comments and reviews (from CodeRabbit, GitHub Copilot, Claude, Greptile, or humans) against the PR diff using only `GITHUB_TOKEN` — no LLM API key required. Supports `pull_request`, `pull_request_review`, `pull_request_review_comment`, and `issue_comment`, optional comma-separated `author` filters, self-comment loop guards, and advisory (`fail-on-invalid: false`) or blocking (`fail-on-invalid: true`) CI modes.
+- **Live Public PR Loader in Browser Playground (`docs/index.html`)**: paste any public `owner/repo#123` PR URL in the browser to fetch its diff and review comments directly from GitHub's public API and audit citations live with zero install.
+- `glama.json` MCP server ownership metadata for MCP registry discovery.
+
+### Changed
+- `briefcheck check --pr-comments --author` now supports comma-separated GitHub logins (e.g. `"coderabbitai[bot],copilot-pull-request-reviewer[bot]"`) and automatically skips BriefCheck's own review/audit comments (`<!-- briefcheck-review -->`, `<!-- briefcheck-audit -->`).
+
 ## [0.5.0] - 2026-11-26
 
 ### Added

@@ -11,6 +11,7 @@ from typing import Sequence
 from . import __version__
 from .demo import run_demo
 from .diff import annotate_diff, parse_unified_diff
+from .hook import build_claude_settings_snippet, run_claude_stop_hook
 from .mcp_server import serve_stdio
 from .packer import (
     PackError,
@@ -349,6 +350,70 @@ def _build_parser() -> argparse.ArgumentParser:
         "mcp",
         help="Run BriefCheck as a zero-dependency MCP stdio server for Claude Code, Codex, and Cursor.",
     )
+
+    # --- hook ---
+    p_hook = subparsers.add_parser(
+        "hook",
+        help="Run or configure coding-agent hooks (e.g. Claude Code Stop hook for citation self-correction).",
+    )
+    hook_sub = p_hook.add_subparsers(dest="hook_command", required=True)
+
+    p_stop = hook_sub.add_parser(
+        "claude-stop",
+        help="Read Claude Code Stop hook JSON from stdin and block (exit 2) on hallucinated diff citations.",
+    )
+    p_stop.add_argument(
+        "--diff-mode",
+        choices=["auto", "working", "staged", "branch"],
+        default="auto",
+        help="Which git diff to verify against (default: auto).",
+    )
+    p_stop.add_argument(
+        "--git-base",
+        default=None,
+        help="Optional git base ref (implies branch diff `<git-base>...<git-head>`).",
+    )
+    p_stop.add_argument(
+        "--git-head",
+        default="HEAD",
+        help="Head git ref when using `--git-base` or `--diff-mode branch` (default: HEAD).",
+    )
+    p_stop.add_argument(
+        "--repo-dir",
+        default=None,
+        help="Repository directory override (defaults to `cwd` in the hook JSON payload).",
+    )
+    p_stop.add_argument(
+        "--strict-external-files",
+        action="store_true",
+        help="Also block citations to files absent from the active diff (ignored by default in hooks).",
+    )
+    p_stop.add_argument(
+        "--strict-warnings",
+        action="store_true",
+        help="Also block when verification warnings are emitted.",
+    )
+
+    p_hook_cfg = hook_sub.add_parser(
+        "print-config",
+        help="Print a ready-to-paste `.claude/settings.json` snippet for the Claude Code Stop hook.",
+    )
+    p_hook_cfg.add_argument(
+        "--diff-mode",
+        choices=["auto", "working", "staged", "branch"],
+        default="auto",
+        help="Diff mode embedded in the printed hook command (default: auto).",
+    )
+    p_hook_cfg.add_argument(
+        "--git-base",
+        default=None,
+        help="Optional git base ref embedded in the printed hook command.",
+    )
+    p_hook_cfg.add_argument(
+        "--strict-external-files",
+        action="store_true",
+        help="Include `--strict-external-files` in the printed hook command.",
+    )
     return parser
 
 
@@ -592,6 +657,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             return _cmd_run(args)
         if args.command == "mcp":
             return serve_stdio()
+        if args.command == "hook":
+            if args.hook_command == "claude-stop":
+                return run_claude_stop_hook(
+                    diff_mode=args.diff_mode,
+                    git_base=args.git_base,
+                    git_head=args.git_head,
+                    repo_dir=args.repo_dir,
+                    strict_external_files=args.strict_external_files,
+                    strict_warnings=args.strict_warnings,
+                )
+            if args.hook_command == "print-config":
+                snippet = build_claude_settings_snippet(
+                    diff_mode=args.diff_mode,
+                    git_base=args.git_base,
+                    strict_external_files=args.strict_external_files,
+                )
+                print(json.dumps(snippet, indent=2, ensure_ascii=False))
+                return 0
         parser.error(f"Unknown command: {args.command}")
     except (OSError, PackError, RunError) as exc:
         print(f"error: {exc}", file=sys.stderr)

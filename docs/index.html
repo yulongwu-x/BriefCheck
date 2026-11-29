@@ -509,6 +509,61 @@
       font-size: 12px;
     }
 
+    .pr-loader {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      margin-bottom: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    .pr-loader label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .pr-loader input {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      outline: none;
+    }
+
+    .pr-loader input:focus {
+      border-color: var(--accent);
+    }
+
+    .pr-loader #pr-ref-input {
+      flex: 1 1 280px;
+      min-width: 200px;
+    }
+
+    .pr-loader #pr-author-input {
+      flex: 0 1 210px;
+      min-width: 150px;
+    }
+
+    .pr-status {
+      font-size: 12px;
+      color: var(--muted);
+      font-family: var(--mono);
+      width: 100%;
+    }
+
+    .pr-status.err { color: #ffa198; }
+    .pr-status.ok { color: #7ee787; }
+
     footer {
       margin-top: 28px;
       display: flex;
@@ -532,8 +587,9 @@
       </div>
       <div class="nav-actions">
         <a class="btn btn-primary" href="https://github.com/yulongwu-x/BriefCheck" target="_blank" rel="noopener">★ Star on GitHub</a>
+        <a class="btn" href="https://github.com/yulongwu-x/BriefCheck#auto-fix-claude-code-citations-stop-hook" target="_blank" rel="noopener">Claude Hook</a>
         <a class="btn" href="https://github.com/yulongwu-x/BriefCheck#run-as-an-mcp-server-claude-code--codex--cursor" target="_blank" rel="noopener">MCP Server</a>
-        <a class="btn" href="https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.5.0" target="_blank" rel="noopener">v0.5.0 Release</a>
+        <a class="btn" href="https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.6.0" target="_blank" rel="noopener">v0.6.0 Release</a>
       </div>
     </header>
 
@@ -549,6 +605,14 @@
         <button id="mode-report" data-mode="report">4-Column Table (verify)</button>
       </div>
     </div>
+
+    <form class="pr-loader" id="pr-loader-form" aria-label="Audit any public GitHub PR live">
+      <label for="pr-ref-input">Live Public PR</label>
+      <input id="pr-ref-input" type="text" placeholder="owner/repo#123 or https://github.com/owner/repo/pull/123" />
+      <input id="pr-author-input" type="text" placeholder="Optional author (e.g. coderabbitai[bot])" />
+      <button class="btn btn-primary" id="pr-load-btn" type="submit">Load &amp; Audit PR</button>
+      <div class="pr-status" id="pr-status" style="display:none;"></div>
+    </form>
 
     <div class="grid">
       <div>
@@ -591,12 +655,13 @@
       </div>
     </div>
 
-    <section class="quickstart" aria-label="CLI and MCP quickstart">
+    <section class="quickstart" aria-label="CLI, Hook, Action, and MCP quickstart">
       <div class="tabs">
-        <button class="tab-btn active" data-tab="mcp">MCP Server (Claude / Codex / Cursor)</button>
+        <button class="tab-btn active" data-tab="hook">Claude Code Stop Hook</button>
+        <button class="tab-btn" data-tab="action">Zero-Key GitHub Action</button>
+        <button class="tab-btn" data-tab="mcp">MCP Server</button>
         <button class="tab-btn" data-tab="pipe">Pipe Any AI Review</button>
-        <button class="tab-btn" data-tab="prcomments">Audit Live PR Comments</button>
-        <button class="tab-btn" data-tab="install">Zero-Dependency Install</button>
+        <button class="tab-btn" data-tab="install">v0.6.0 Install</button>
       </div>
       <div class="snippet-box">
         <button class="btn copy-btn" id="copy-snippet">Copy</button>
@@ -684,8 +749,37 @@
     };
 
     const SNIPPETS = {
-      mcp: `# 1. Install zero-dependency BriefCheck
-python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.5.0/briefcheck-0.5.0-py3-none-any.whl
+      hook: `# Auto-catch & self-correct hallucinated file:line citations in Claude Code!
+# Print ready-to-paste .claude/settings.json config:
+briefcheck hook print-config
+
+# {
+#   "hooks": {
+#     "Stop": [{ "hooks": [{ "type": "command", "command": "briefcheck hook claude-stop" }] }]
+#   }
+# }
+# Exits 2 on broken diff citations so Claude fixes them before finishing.`,
+      action: `# Zero-API-key GitHub Action: audit CodeRabbit / Copilot / Claude PR comments
+name: BriefCheck Citation Audit
+on:
+  pull_request_review:
+    types: [submitted, edited]
+  issue_comment:
+    types: [created, edited]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: yulongwu-x/BriefCheck@v0.6.0
+        with:
+          mode: audit-comments
+          # author: "coderabbitai[bot],copilot-pull-request-reviewer[bot]"
+          fail-on-invalid: false`,
+      mcp: `# 1. Install zero-dependency BriefCheck v0.6.0
+python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.6.0/briefcheck-0.6.0-py3-none-any.whl
 
 # 2. Register as a native MCP server (4 tools: annotate, check, verify, pack)
 claude mcp add briefcheck -- briefcheck mcp
@@ -693,15 +787,15 @@ claude mcp add briefcheck -- briefcheck mcp
 codex mcp add briefcheck -- briefcheck mcp`,
       pipe: `# Pipe ANY Claude Code, Codex, or custom AI review through briefcheck check
 claude -p "Review git diff with file:line citations" | briefcheck check --git-base origin/main
-codex exec "Review staged changes with file:line citations" | briefcheck check --staged`,
-      prcomments: `# Audit existing AI or human review comments already posted on any GitHub PR
-briefcheck check --pr owner/repo#123 --pr-comments
+codex exec "Review staged changes with file:line citations" | briefcheck check --staged
+
+# Or audit live review comments already posted on a GitHub PR
 briefcheck check --pr owner/repo#123 --pr-comments --author "coderabbitai[bot]"`,
       install: `# Try immediately without permanent install (requires uv)
 uvx --from git+https://github.com/yulongwu-x/BriefCheck briefcheck demo
 
 # Or install the prebuilt zero-dependency wheel (Python 3.10+)
-python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.5.0/briefcheck-0.5.0-py3-none-any.whl`
+python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.6.0/briefcheck-0.6.0-py3-none-any.whl`
     };
 
     const HUNK_RE = /^@@\s+-(\d+)(?:,(\d+))?\s+\+(\d+)(?:,(\d+))?\s+@@(.*)$/;
@@ -1157,7 +1251,117 @@ python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download
     diffInput.addEventListener("input", render);
     reviewInput.addEventListener("input", render);
 
-    let activeTab = "mcp";
+    const prForm = document.getElementById("pr-loader-form");
+    const prRefInput = document.getElementById("pr-ref-input");
+    const prAuthorInput = document.getElementById("pr-author-input");
+    const prLoadBtn = document.getElementById("pr-load-btn");
+    const prStatus = document.getElementById("pr-status");
+
+    function parsePrRef(raw) {
+      const s = (raw || "").trim();
+      const mUrl = /^https?:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)(?:\/.*)?$/i.exec(s);
+      if (mUrl) return { owner: mUrl[1], repo: mUrl[2], num: mUrl[3] };
+      const mSlug = /^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)#(\d+)$/.exec(s);
+      if (mSlug) return { owner: mSlug[1], repo: mSlug[2], num: mSlug[3] };
+      return null;
+    }
+
+    function setPrStatus(text, kind) {
+      prStatus.textContent = text;
+      prStatus.className = "pr-status" + (kind ? ` ${kind}` : "");
+      prStatus.style.display = text ? "block" : "none";
+    }
+
+    function buildDiffFromPrFiles(files) {
+      const chunks = [];
+      for (const f of files) {
+        const oldName = f.previous_filename || f.filename;
+        const newName = f.filename;
+        chunks.push(`diff --git a/${oldName} b/${newName}`);
+        if (f.status === "added") {
+          chunks.push("--- /dev/null");
+          chunks.push(`+++ b/${newName}`);
+        } else if (f.status === "removed") {
+          chunks.push(`--- a/${oldName}`);
+          chunks.push("+++ /dev/null");
+        } else {
+          chunks.push(`--- a/${oldName}`);
+          chunks.push(`+++ b/${newName}`);
+        }
+        if (f.patch) chunks.push(f.patch);
+        else chunks.push(`Binary files a/${oldName} and b/${newName} differ`);
+      }
+      return chunks.join("\n");
+    }
+
+    prForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const ref = parsePrRef(prRefInput.value);
+      if (!ref) {
+        setPrStatus("Enter a valid public PR like owner/repo#123 or https://github.com/owner/repo/pull/123.", "err");
+        return;
+      }
+      prLoadBtn.disabled = true;
+      setPrStatus(`Fetching ${ref.owner}/${ref.repo}#${ref.num} directly from GitHub API...`, "");
+      const base = `https://api.github.com/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}`;
+      const headers = { "Accept": "application/vnd.github+json" };
+      try {
+        const [filesRes, issueRes, reviewsRes, inlineRes] = await Promise.all([
+          fetch(`${base}/pulls/${ref.num}/files?per_page=100`, { headers }),
+          fetch(`${base}/issues/${ref.num}/comments?per_page=100`, { headers }),
+          fetch(`${base}/pulls/${ref.num}/reviews?per_page=100`, { headers }),
+          fetch(`${base}/pulls/${ref.num}/comments?per_page=100`, { headers })
+        ]);
+        if (!filesRes.ok) {
+          const hint = filesRes.status === 403 ? " (GitHub unauthenticated rate limit — retry later or use the CLI with GITHUB_TOKEN)" : "";
+          throw new Error(`GitHub API returned HTTP ${filesRes.status}${hint}`);
+        }
+        const [files, issueComments, reviews, inlineComments] = await Promise.all([
+          filesRes.json(),
+          issueRes.ok ? issueRes.json() : [],
+          reviewsRes.ok ? reviewsRes.json() : [],
+          inlineRes.ok ? inlineRes.json() : []
+        ]);
+        const authors = new Set(
+          (prAuthorInput.value || "")
+            .split(",")
+            .map(s => s.trim().replace(/^@/, "").toLowerCase())
+            .filter(Boolean)
+        );
+        const sections = [];
+        for (const [kind, list] of [
+          ["PR comment", issueComments],
+          ["PR review", reviews],
+          ["Inline review comment", inlineComments]
+        ]) {
+          for (const item of (Array.isArray(list) ? list : [])) {
+            const login = (item.user && item.user.login ? item.user.login : "").trim();
+            const body = (item.body || "").trim();
+            if (!body) continue;
+            if (body.startsWith("<!-- briefcheck-review -->") || body.startsWith("<!-- briefcheck-audit -->")) continue;
+            if (authors.size > 0 && !authors.has(login.toLowerCase())) continue;
+            sections.push(`### ${kind} by @${login || "unknown"}\n\n${body}`);
+          }
+        }
+        diffInput.value = buildDiffFromPrFiles(Array.isArray(files) ? files : []);
+        reviewInput.value = sections.length
+          ? sections.join("\n\n---\n\n")
+          : "No matching comments found on this PR. Paste any AI review here to verify against the loaded PR diff.";
+        document.querySelectorAll(".preset-btn").forEach(btn => btn.classList.remove("active"));
+        currentPreset = "";
+        setMode("citations");
+        setPrStatus(
+          `Loaded ${Array.isArray(files) ? files.length : 0} changed file(s) and ${sections.length} comment(s) from ${ref.owner}/${ref.repo}#${ref.num}.`,
+          "ok"
+        );
+      } catch (err) {
+        setPrStatus(`Failed to load PR: ${err.message}`, "err");
+      } finally {
+        prLoadBtn.disabled = false;
+      }
+    });
+
+    let activeTab = "hook";
     function setTab(tab) {
       activeTab = tab;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
@@ -1174,7 +1378,7 @@ python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download
       } catch (_) {}
     });
 
-    setTab("mcp");
+    setTab("hook");
     loadPreset("hallucinated");
   </script>
 </body>

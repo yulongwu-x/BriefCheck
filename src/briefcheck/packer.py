@@ -237,17 +237,36 @@ def _fetch_paginated_list(
     return items
 
 
+_DEFAULT_EXCLUDE_MARKERS: tuple[str, ...] = (
+    "<!-- briefcheck-review -->",
+    "<!-- briefcheck-audit -->",
+)
+
+
+def _parse_author_filter(author: str | None) -> set[str] | None:
+    if not author:
+        return None
+    logins = {
+        part.strip().lstrip("@").casefold()
+        for part in author.split(",")
+        if part.strip().lstrip("@")
+    }
+    return logins or None
+
+
 def fetch_github_pr_comments(
     pr_ref: PRRef,
     *,
     author: str | None = None,
     token: str | None = None,
     api_base: str = "https://api.github.com",
+    exclude_markers: tuple[str, ...] = _DEFAULT_EXCLUDE_MARKERS,
+    allow_empty: bool = False,
 ) -> tuple[str, int]:
     """Fetch PR issue comments, review summaries, and inline review comments as Markdown."""
     api = api_base.rstrip("/")
     repo_api = f"{api}/repos/{pr_ref.owner}/{pr_ref.repo}"
-    target_author = author.strip().lstrip("@").casefold() if author and author.strip() else None
+    target_authors = _parse_author_filter(author)
 
     issue_comments = _fetch_paginated_list(
         f"{repo_api}/issues/{pr_ref.number}/comments", token=token
@@ -270,13 +289,21 @@ def fetch_github_pr_comments(
             body = (item.get("body") or "").strip()
             if not body:
                 continue
-            if target_author and login.casefold() != target_author:
+            if exclude_markers and any(body.startswith(marker) for marker in exclude_markers):
+                continue
+            if target_authors and login.casefold() not in target_authors:
                 continue
             header = f"### {kind} by @{login or 'unknown'}"
             sections.append(f"{header}\n\n{body}")
 
     if not sections:
-        who = f" by @{target_author}" if target_author else ""
+        if allow_empty:
+            return "", 0
+        who = (
+            f" by {', '.join('@' + a for a in sorted(target_authors))}"
+            if target_authors
+            else ""
+        )
         raise PackError(
             f"No non-empty review comments{who} found on "
             f"{pr_ref.owner}/{pr_ref.repo}#{pr_ref.number}."

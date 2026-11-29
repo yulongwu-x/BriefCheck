@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "briefcheck"
-version = "0.5.0"
-description = "Catch hallucinated diff citations in any AI PR review — zero-dependency Python CLI, MCP server, Agent Skill, and GitHub Action."
+version = "0.6.0"
+description = "Catch hallucinated diff citations in any AI PR review — zero-dependency Python CLI, Claude Code Stop hook, MCP server, Agent Skill, and zero-key GitHub Action."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"

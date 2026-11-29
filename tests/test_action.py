@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from briefcheck.action import COMMENT_MARKER, main
+from briefcheck.action import AUDIT_COMMENT_MARKER, COMMENT_MARKER, main
 from briefcheck.packer import NoLinkedIssueError, ReviewBundle
 
 
@@ -161,6 +161,139 @@ class ActionTests(unittest.TestCase):
 
         self.github.assert_not_called()
         self.assertIn("status=error", self.output.read_text(encoding="utf-8"))
+
+    def test_audit_comments_mode_needs_no_llm_key_and_catches_bad_citations(self) -> None:
+        self.event.write_text(
+            json.dumps(
+                {
+                    "issue": {"number": 24, "pull_request": {"url": "https://api.github.com/repos/org/repo/pulls/24"}},
+                    "comment": {"body": "Bug at `export.py:999` @someone"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.github.side_effect = [
+            json.dumps({"state": "open", "head": {"sha": REVISION, "repo": {"full_name": "org/repo"}}}),
+            "[]",
+            json.dumps({"state": "open", "head": {"sha": REVISION}}),
+            "{}",
+        ]
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GITHUB_EVENT_NAME": "issue_comment",
+                    "BRIEFCHECK_MODE": "audit-comments",
+                    "BRIEFCHECK_AUTHOR": "coderabbitai[bot]",
+                    "BRIEFCHECK_FAIL_ON_INVALID": "true",
+                    "OPENAI_API_KEY": "",
+                    "OPENAI_MODEL": "",
+                },
+            ),
+            patch(
+                "briefcheck.action.fetch_github_pr_diff",
+                return_value=(self.bundle.diff_text, REVISION),
+            ),
+            patch(
+                "briefcheck.action.fetch_github_pr_comments",
+                return_value=("### PR comment by @coderabbitai[bot]\n\nCheck `export.py:999` @someone\n", 1),
+            ),
+        ):
+            self.assertEqual(self.run_main(), 1)
+
+        self.model.assert_not_called()
+        body = self.github.call_args.kwargs["payload"]["body"]
+        self.assertTrue(body.startswith(AUDIT_COMMENT_MARKER))
+        self.assertIn("FAIL", body)
+        self.assertIn("line_out_of_hunk", body)
+        self.assertIn("status=audited_fail", self.output.read_text(encoding="utf-8"))
+        self.assertIn("BriefCheck citation audit", self.summary.read_text(encoding="utf-8"))
+
+    def test_audit_comments_mode_passes_on_valid_review_and_guards_self_comments(self) -> None:
+        # 1. Self-comment trigger skips immediately without API calls.
+        self.event.write_text(
+            json.dumps(
+                {
+                    "issue": {"number": 24, "pull_request": {}},
+                    "comment": {"body": f"{AUDIT_COMMENT_MARKER}\nPrevious audit"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        with patch.dict(
+            os.environ,
+            {
+                "GITHUB_EVENT_NAME": "issue_comment",
+                "BRIEFCHECK_MODE": "audit-comments",
+                "OPENAI_API_KEY": "",
+                "OPENAI_MODEL": "",
+            },
+        ):
+            self.assertEqual(self.run_main(), 0)
+        self.github.assert_not_called()
+        self.assertIn("status=skipped", self.output.read_text(encoding="utf-8"))
+
+        # 2. Valid pull_request_review comment passes and posts PASS audit comment.
+        self.event.write_text(
+            json.dumps(
+                {
+                    "pull_request": {
+                        "number": 24,
+                        "head": {"sha": REVISION, "repo": {"full_name": "org/repo"}},
+                    },
+                    "review": {"body": "Looks solid at `export.py:5–7`."},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.github.side_effect = [
+            "[]",
+            json.dumps({"state": "open", "head": {"sha": REVISION}}),
+            "{}",
+        ]
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "GITHUB_EVENT_NAME": "pull_request_review",
+                    "BRIEFCHECK_MODE": "audit-comments",
+                    "OPENAI_API_KEY": "",
+                    "OPENAI_MODEL": "",
+                },
+            ),
+            patch(
+                "briefcheck.action.fetch_github_pr_diff",
+                return_value=(self.bundle.diff_text, REVISION),
+            ),
+            patch(
+                "briefcheck.action.fetch_github_pr_comments",
+                return_value=("### PR review by @reviewer\n\nLooks solid at `export.py:5–7`.\n", 1),
+            ),
+        ):
+            self.assertEqual(self.run_main(), 0)
+
+        body = self.github.call_args.kwargs["payload"]["body"]
+        self.assertTrue(body.startswith(AUDIT_COMMENT_MARKER))
+        self.assertIn("PASS", body)
+        self.assertIn("status=audited_pass", self.output.read_text(encoding="utf-8"))
+
+    def test_audit_comments_skips_plain_issue_comment_and_empty_comments(self) -> None:
+        self.event.write_text(
+            json.dumps({"issue": {"number": 99}, "comment": {"body": "Plain issue comment"}}),
+            encoding="utf-8",
+        )
+        with patch.dict(
+            os.environ,
+            {
+                "GITHUB_EVENT_NAME": "issue_comment",
+                "BRIEFCHECK_MODE": "audit-comments",
+                "OPENAI_API_KEY": "",
+                "OPENAI_MODEL": "",
+            },
+        ):
+            self.assertEqual(self.run_main(), 0)
+        self.github.assert_not_called()
+        self.assertIn("status=skipped", self.output.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

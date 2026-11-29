@@ -3,13 +3,40 @@
 [![CI](https://github.com/yulongwu-x/BriefCheck/actions/workflows/ci.yml/badge.svg)](https://github.com/yulongwu-x/BriefCheck/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[English](README.md) | 简体中文 · [**在线 Playground**](https://yulongwu-x.github.io/BriefCheck/) · [v0.5.0 发布](https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.5.0) · [MCP 服务](#作为-mcp-服务器运行claude-code--codex--cursor) · [配置 GitHub Action](#使用-github-action)
+[English](README.md) | 简体中文 · [**在线 Playground**](https://yulongwu-x.github.io/BriefCheck/) · [v0.6.0 发布](https://github.com/yulongwu-x/BriefCheck/releases/tag/v0.6.0) · [Claude Hook](#claude-code-自动纠偏stop-hook) · [MCP 服务](#作为-mcp-服务器运行claude-code--codex--cursor) · [配置 GitHub Action](#使用-github-action)
 
-BriefCheck 用来抓出 AI PR 审查里的虚构/错位行号，并逐条核对 GitHub Issue 的验收要求与 PR 改动。你可以把**任意 AI 工具（Claude Code / Codex / Cursor / Copilot / 自定义脚本）**的审查输出直接通过管道交给 `briefcheck check` 验真，通过内置**零依赖 MCP 服务器（`briefcheck mcp`）**原生接入编程 Agent，也可以组合使用 **Agent Skill**、**Python CLI** 和 **GitHub Action** 完成端到端验收审查。
+BriefCheck 用来抓出 AI PR 审查里的虚构/错位行号，并逐条核对 GitHub Issue 的验收要求与 PR 改动。你可以通过 **Claude Code `Stop` Hook（`briefcheck hook claude-stop`）** 让 Claude 在输出错误行号时自动拦截并自我修正，通过 **零 API Key 的 GitHub Action（`mode: audit-comments`）** 自动审计 CodeRabbit / Copilot / Claude 的 PR 评论，也可以通过 `briefcheck check` 管道、**零依赖 MCP 服务器（`briefcheck mcp`）** 或 **Agent Skill** 完成端到端验收审查。
 
 ![BriefCheck 确定性引用行号校验演示](docs/briefcheck-demo.png)
 
-> **免安装在线试玩**：[yulongwu-x.github.io/BriefCheck](https://yulongwu-x.github.io/BriefCheck/) —— 直接粘贴任意 git diff 和 AI 审查意见，在浏览器内实时验证行号引用。
+> **免安装在线试玩**：[yulongwu-x.github.io/BriefCheck](https://yulongwu-x.github.io/BriefCheck/) —— 直接粘贴任意 git diff 和 AI 审查意见，或输入**任意公开 GitHub PR（`owner/repo#123`）**在浏览器内实时拉取并验证行号引用。
+
+## Claude Code 自动纠偏（`Stop` Hook）
+
+让 Claude Code 在引用已删除行号或越界行号时自动自我修正。生成即插即用的 `.claude/settings.json` 配置：
+
+```sh
+briefcheck hook print-config
+```
+
+```json
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "briefcheck hook claude-stop"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+每当 Claude 即将结束回复且内容包含 diff 行号引用时，BriefCheck 会自动核对当前仓库 diff。不含引用的普通对话直接静默放行（`exit 0`），默认忽略 diff 之外的未修改文件（可加 `--strict-external-files` 严格校验），并内置 `stop_hook_active` 防死循环保护；一旦发现错误行号，BriefCheck 返回退出码 **`2`** 并将精确的 `base`/`new` 可见行范围输出到 `stderr`，驱动 Claude 自动修复后再交付最终结果。
 
 ## 用 `briefcheck check` 校验任意 AI 代码审查
 
@@ -62,7 +89,7 @@ codex mcp add briefcheck -- briefcheck mcp
 uvx --from git+https://github.com/yulongwu-x/BriefCheck briefcheck demo
 
 # 或安装预编译零依赖 Wheel
-python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.5.0/briefcheck-0.5.0-py3-none-any.whl
+python -m pip install https://github.com/yulongwu-x/BriefCheck/releases/download/v0.6.0/briefcheck-0.6.0-py3-none-any.whl
 python -m briefcheck demo
 ```
 
@@ -204,7 +231,43 @@ briefcheck run \
 
 ## 使用 GitHub Action
 
-将下面的工作流保存到 `.github/workflows/briefcheck.yml`。在仓库中配置 `OPENAI_API_KEY` Secret 和 `BRIEFCHECK_MODEL` 变量。下面的工作流使用 [v0.5.0 Action](https://github.com/yulongwu-x/BriefCheck/blob/v0.5.0/action.yml)。
+[v0.6.0 Action](https://github.com/yulongwu-x/BriefCheck/blob/v0.6.0/action.yml) 支持两种模式：
+
+### 方式一：零 API Key 审计已有 PR 评论（`mode: audit-comments`）
+
+如果仓库已在使用 CodeRabbit、GitHub Copilot、Claude Code Action、Cursor Bugbot 或 Greptile，无需配置任何大模型 API Key，仅凭 `${{ github.token }}` 即可自动校验 PR 审查评论里的行号引用：
+
+~~~yaml
+name: BriefCheck citation audit
+"on":
+  pull_request_review:
+    types: [submitted, edited]
+  pull_request_review_comment:
+    types: [created, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: yulongwu-x/BriefCheck@v0.6.0
+        with:
+          mode: audit-comments
+          # 可选：按逗号过滤审查机器人账号（留空则审计所有非 BriefCheck 评论）
+          # author: coderabbitai[bot],copilot-pull-request-reviewer[bot]
+          fail-on-invalid: false
+~~~
+
+BriefCheck 会自动跳过自身的审计评论以防递归触发，将校验结果写入 Job Summary 并原地更新一条 `<!-- briefcheck-audit -->` 评论。设置 `fail-on-invalid: true` 可在发现错误引用时直接阻断 CI。
+
+### 方式二：端到端大模型验收审查（`mode: review`，默认）
+
+将下面的工作流保存到 `.github/workflows/briefcheck.yml`，并配置 `OPENAI_API_KEY` Secret 与 `BRIEFCHECK_MODEL` 变量：
 
 ~~~yaml
 name: BriefCheck review
@@ -225,7 +288,7 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: yulongwu-x/BriefCheck@v0.5.0
+      - uses: yulongwu-x/BriefCheck@v0.6.0
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           model: ${{ vars.BRIEFCHECK_MODEL }}

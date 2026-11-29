@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.yulongwu-x/briefcheck",
+  "title": "BriefCheck",
+  "description": "Zero-dependency deterministic diff-line verifier MCP server for AI PR reviews and acceptance tables.",
+  "repository": {
+    "url": "https://github.com/yulongwu-x/BriefCheck",
+    "source": "github"
+  },
+  "version": "0.6.0",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/yulongwu-x/briefcheck:0.6.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

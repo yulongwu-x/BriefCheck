@@ -1,0 +1,77 @@
+name: Publish to Official MCP Registry
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  publish-mcp:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read package version
+        id: meta
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          IMAGE="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/briefcheck"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push OCI image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.version }}
+            ${{ steps.meta.outputs.image }}:latest
+
+      - name: Sync server.json version and OCI identifier
+        env:
+          PKG_VERSION: ${{ steps.meta.outputs.version }}
+          PKG_IMAGE: ${{ steps.meta.outputs.image }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          p = Path("server.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          ver = os.environ["PKG_VERSION"]
+          img = os.environ["PKG_IMAGE"]
+          data["version"] = ver
+          data["packages"][0]["identifier"] = f"{img}:{ver}"
+          p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          print(p.read_text(encoding="utf-8"))
+          PY
+
+      - name: Download official mcp-publisher CLI
+        run: |
+          set -euo pipefail
+          OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          ARCH="$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"
+          URL="https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_${OS}_${ARCH}.tar.gz"
+          curl --fail --location --silent --show-error "$URL" | tar xz mcp-publisher
+          chmod +x ./mcp-publisher
+          ./mcp-publisher validate server.json
+
+      - name: Authenticate via GitHub OIDC and publish to MCP Registry
+        run: |
+          set -euo pipefail
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
